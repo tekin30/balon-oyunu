@@ -112,7 +112,7 @@
     <canvas id="game-canvas" aria-label="Balon Patlatma Oyun Alanı"></canvas>
 
     <!-- Üst HUD (Skor, Can, Dalga ve Ses/Duraklat Kontrolleri) -->
-    <header class="relative z-20 w-full px-3 pt-3 pb-2 flex items-center justify-between gap-2 pointer-events-none">
+    <header class="relative z-40 w-full px-3 pt-3 pb-2 flex items-center justify-between gap-2 pointer-events-none">
       <!-- Sol: Skor ve En Yüksek Skor -->
       <div class="flex items-center gap-2 pointer-events-auto">
         <div class="hud-pill rounded-2xl px-3 py-1.5 flex flex-col items-start min-w-[78px]">
@@ -843,6 +843,7 @@
       function triggerGameOver() {
         if (state.mode === 'GAMEOVER') return;
         state.mode = 'GAMEOVER';
+        state.reviveBusy = false;
         sound.playGameOver();
         pokiCall('gameplayStop');
 
@@ -864,11 +865,13 @@
         state.flashAlpha = 0.18;
         state.flashColor = '#38bdf8';
         state.balloons = state.balloons.filter((b) => b.type !== 'bomb');
+        state.spawnTimer = 0.1;
         state.lastTimestamp = performance.now();
 
         updateReviveButtonUI();
         updateHUD();
         setOverlay('PLAYING');
+        spawnBalloon();
         addPopup(state.width * 0.5, state.height * 0.45, '+1 CAN! DEVAM!', '#0284c7', 1.25);
         pokiCall('gameplayStart');
       }
@@ -890,23 +893,36 @@
 
         sound.setTempMute(true);
 
-        window.PokiSDK.rewardedBreak(() => {
-          sound.setTempMute(true);
-        })
-          .then((success) => {
-            sound.setTempMute(false);
-            if (success) {
-              applyReviveReward();
-            } else {
-              state.reviveBusy = false;
-              updateReviveButtonUI();
-            }
-          })
-          .catch(() => {
-            sound.setTempMute(false);
-            state.reviveBusy = false;
-            updateReviveButtonUI();
+        try {
+          const rewardPromise = window.PokiSDK.rewardedBreak(() => {
+            sound.setTempMute(true);
           });
+
+          if (rewardPromise && typeof rewardPromise.then === 'function') {
+            rewardPromise
+              .then((success) => {
+                sound.setTempMute(false);
+                if (success) {
+                  applyReviveReward();
+                } else {
+                  state.reviveBusy = false;
+                  updateReviveButtonUI();
+                }
+              })
+              .catch(() => {
+                sound.setTempMute(false);
+                state.reviveBusy = false;
+                updateReviveButtonUI();
+              });
+          } else {
+            sound.setTempMute(false);
+            applyReviveReward();
+          }
+        } catch (err) {
+          sound.setTempMute(false);
+          state.reviveBusy = false;
+          updateReviveButtonUI();
+        }
       }
 
       // --- Çoklu Dokunmatik (PointerDown) İşleyici ---
