@@ -7,13 +7,14 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Balon Patlatma</title>
+  <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
     /* Temel mobil ve tam ekran ayarları: kaydırmayı ve çift dokunmada yakınlaştırmayı engeller */
-    * {
+    *, *::before, *::after {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
       user-select: none;
@@ -76,6 +77,16 @@
     }
     .btn-secondary:active {
       box-shadow: 0 2px 0 #b45309;
+    }
+
+    .btn-revive {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+      border: 3px solid #ffffff;
+      box-shadow: 0 5px 0 #0369a1, 0 10px 18px rgba(2, 132, 199, 0.3);
+      text-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+    }
+    .btn-revive:active {
+      box-shadow: 0 2px 0 #0369a1;
     }
 
     .hud-pill {
@@ -250,25 +261,30 @@
           </div>
         </div>
 
-        <button
-          id="btn-restart"
-          type="button"
-          class="bubble-btn btn-primary w-full py-3.5 rounded-2xl text-white font-bold text-xl cursor-pointer"
-        >
-          Yeniden Başlat
-        </button>
+        <div class="flex flex-col gap-3">
+          <button
+            id="btn-revive"
+            type="button"
+            class="bubble-btn btn-revive w-full py-3 rounded-2xl text-white font-bold text-lg cursor-pointer"
+          >
+            🎬 Video İzle ve Devam Et
+          </button>
+
+          <button
+            id="btn-restart"
+            type="button"
+            class="bubble-btn btn-primary w-full py-3.5 rounded-2xl text-white font-bold text-xl cursor-pointer"
+          >
+            Yeniden Başlat
+          </button>
+        </div>
       </div>
     </section>
   </div>
 
   <script>
     /**
-     * Balon Patlatma - Mobil / Android & Galaxy Store Uyumlu HTML5 Canvas Oyunu
-     * Özellikler:
-     * - Web Audio API ile sentezlenmiş patlama, altın kombo ve oyun bitiş sesleri (harici dosya yok)
-     * - Çoklu dokunmatik (pointerdown) desteği ve dinamik DPI/Canvas boyutlandırma
-     * - Normal (+10), Altın Yıldız (+30) ve Dikenli Bomba (-1 Can) balon türleri
-     * - Dalga ilerlemesi, parçacık patlamaları, yüzen puan yazıları ve localStorage rekor kaydı
+     * Balon Patlatma - Mobil / Web & Poki SDK Uyumlu HTML5 Canvas Oyunu
      */
     (() => {
       'use strict';
@@ -279,12 +295,12 @@
       const INITIAL_LIVES = 3;
 
       const NORMAL_COLORS = [
-        { fill: '#ef4444', highlight: '#fca5a5', shade: '#b91c1c' }, // Kırmızı
-        { fill: '#3b82f6', highlight: '#93c5fd', shade: '#1d4ed8' }, // Mavi
-        { fill: '#22c55e', highlight: '#86efac', shade: '#15803d' }, // Yeşil
-        { fill: '#a855f7', highlight: '#d8b4fe', shade: '#7e22ce' }, // Mor
-        { fill: '#f97316', highlight: '#fdba74', shade: '#c2410c' }, // Turuncu
-        { fill: '#ec4899', highlight: '#f9a8d4', shade: '#be185d' }  // Pembe
+        { fill: '#ef4444', highlight: '#fca5a5', shade: '#b91c1c' },
+        { fill: '#3b82f6', highlight: '#93c5fd', shade: '#1d4ed8' },
+        { fill: '#22c55e', highlight: '#86efac', shade: '#15803d' },
+        { fill: '#a855f7', highlight: '#d8b4fe', shade: '#7e22ce' },
+        { fill: '#f97316', highlight: '#fdba74', shade: '#c2410c' },
+        { fill: '#ec4899', highlight: '#f9a8d4', shade: '#be185d' }
       ];
 
       // --- DOM Elemanları ---
@@ -307,6 +323,7 @@
       const btnStart = document.getElementById('btn-start');
       const btnResume = document.getElementById('btn-resume');
       const btnRestartPause = document.getElementById('btn-restart-pause');
+      const btnRevive = document.getElementById('btn-revive');
       const btnRestart = document.getElementById('btn-restart');
 
       const finalScoreEl = document.getElementById('final-score');
@@ -337,11 +354,25 @@
           this.ctx = null;
           const savedSound = safeGetStorage(SOUND_KEY, '1');
           this.enabled = savedSound !== '0';
+          this.tempMuted = false;
           this.updateUI();
         }
 
+        isActive() {
+          return this.enabled && !this.tempMuted;
+        }
+
+        setTempMute(muted) {
+          this.tempMuted = Boolean(muted);
+          if (this.tempMuted && this.ctx && this.ctx.state === 'running') {
+            this.ctx.suspend().catch(() => {});
+          } else if (!this.tempMuted && this.enabled && this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+
         ensureContext() {
-          if (!this.enabled) return null;
+          if (!this.isActive()) return null;
           if (!this.ctx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx) {
@@ -358,7 +389,7 @@
           this.enabled = !this.enabled;
           safeSetStorage(SOUND_KEY, this.enabled ? '1' : '0');
           this.updateUI();
-          if (this.enabled) {
+          if (this.isActive()) {
             this.ensureContext();
             this.playPop(1);
           }
@@ -377,7 +408,6 @@
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
 
-            // Kombo arttıkça perde hafif yükselir
             const pitchBoost = Math.min(combo - 1, 8) * 35;
             const startFreq = 260 + pitchBoost;
             const endFreq = 680 + pitchBoost * 1.4;
@@ -403,7 +433,7 @@
           if (!audioCtx) return;
 
           try {
-            const notes = [587.33, 880, 1174.66]; // D5, A5, D6 neşeli akor
+            const notes = [587.33, 880, 1174.66];
             notes.forEach((freq, idx) => {
               const now = audioCtx.currentTime + idx * 0.045;
               const osc = audioCtx.createOscillator();
@@ -431,7 +461,6 @@
 
           try {
             const now = audioCtx.currentTime;
-            // Düşük frekanslı gürültü + patlama darbesi
             const bufferSize = Math.floor(audioCtx.sampleRate * 0.24);
             const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
             const data = buffer.getChannelData(0);
@@ -465,7 +494,7 @@
           if (!audioCtx) return;
 
           try {
-            const notes = [392.0, 349.23, 329.63, 261.63]; // G4, F4, E4, C4
+            const notes = [392.0, 349.23, 329.63, 261.63];
             notes.forEach((freq, idx) => {
               const now = audioCtx.currentTime + idx * 0.12;
               const osc = audioCtx.createOscillator();
@@ -495,6 +524,31 @@
 
       const sound = new SoundEngine();
 
+      // --- Poki SDK Yardımcıları ---
+      function pokiCall(fnName, ...args) {
+        try {
+          if (typeof window.PokiSDK !== 'undefined' && typeof window.PokiSDK[fnName] === 'function') {
+            return window.PokiSDK[fnName](...args);
+          }
+        } catch (err) {}
+        return undefined;
+      }
+
+      function initPokiSDK() {
+        const initPromise = pokiCall('init');
+        if (initPromise && typeof initPromise.then === 'function') {
+          initPromise
+            .then(() => {
+              pokiCall('gameLoadingFinished');
+            })
+            .catch(() => {
+              pokiCall('gameLoadingFinished');
+            });
+        } else {
+          pokiCall('gameLoadingFinished');
+        }
+      }
+
       // --- Oyun Durumu ---
       const state = {
         mode: 'START', // 'START' | 'PLAYING' | 'PAUSED' | 'GAMEOVER'
@@ -509,6 +563,8 @@
         screenShake: 0,
         flashAlpha: 0,
         flashColor: '#ef4444',
+        reviveUsed: false,
+        reviveBusy: false,
         balloons: [],
         particles: [],
         popups: [],
@@ -539,9 +595,7 @@
           canvas.width = Math.round(state.width * state.dpr);
           canvas.height = Math.round(state.height * state.dpr);
           ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
-        } catch (err) {
-          // Boyutlandırma hatası oluşursa güvenli varsayılanları kullan
-        }
+        } catch (err) {}
       }
 
       // --- HUD Güncelleme ---
@@ -581,11 +635,9 @@
 
       // --- Balon Oluşturma ---
       function spawnBalloon() {
-        // Dokunmatik rahatlığı için yeterli yarıçap (mobil ekrana göre ölçeklenir)
         const baseRadius = Math.min(state.width, state.height) * 0.082;
         const radius = Math.max(28, Math.min(44, baseRadius + (Math.random() * 8 - 4)));
 
-        // Dalga ilerledikçe altın ve bomba ihtimali dengeli artar
         const roll = Math.random();
         const bombChance = Math.min(0.14 + (state.wave - 1) * 0.025, 0.30);
         const goldChance = 0.14;
@@ -601,7 +653,6 @@
         const x = margin + Math.random() * Math.max(40, state.width - margin * 2);
         const y = state.height + radius + 24;
 
-        // Dalga hız çarpanı
         const waveSpeedFactor = 1 + (state.wave - 1) * 0.11;
         let baseSpeed = (68 + Math.random() * 44) * waveSpeedFactor;
         if (type === 'golden') baseSpeed *= 1.18;
@@ -682,7 +733,6 @@
           return;
         }
 
-        // Kombo kontrolü (0.75 saniye içinde art arda balon patlatılırsa)
         const now = performance.now();
         if (now - state.lastPopTime < 750) {
           state.combo += 1;
@@ -699,11 +749,9 @@
 
         state.score += points;
 
-        let isNewRecord = false;
         if (state.score > state.highScore) {
           state.highScore = state.score;
           safeSetStorage(STORAGE_KEY, state.highScore);
-          isNewRecord = true;
         }
 
         if (balloon.type === 'golden') {
@@ -726,10 +774,6 @@
         const popupColor = balloon.type === 'golden' ? '#d97706' : '#0f172a';
         addPopup(balloon.x, balloon.y - 8, label, popupColor, balloon.type === 'golden' ? 1.2 : 1.0);
 
-        if (isNewRecord && state.score > 0 && state.score === state.highScore) {
-          // Tek seferlik rekor anonsu
-        }
-
         updateWave();
         updateHUD();
       }
@@ -742,7 +786,15 @@
         btnPause.classList.toggle('hidden', activeName !== 'PLAYING');
       }
 
+      function updateReviveButtonUI() {
+        const showBtn = !state.reviveUsed;
+        btnRevive.classList.toggle('hidden', !showBtn);
+        btnRevive.disabled = state.reviveBusy;
+        btnRevive.classList.toggle('opacity-60', state.reviveBusy);
+      }
+
       function startGame() {
+        sound.setTempMute(false);
         sound.ensureContext();
         state.mode = 'PLAYING';
         state.score = 0;
@@ -754,16 +806,19 @@
         state.spawnTimer = 0.15;
         state.screenShake = 0;
         state.flashAlpha = 0;
+        state.reviveUsed = false;
+        state.reviveBusy = false;
         state.balloons = [];
         state.particles = [];
         state.popups = [];
         state.lastTimestamp = performance.now();
 
         newRecordBadge.classList.add('hidden');
+        updateReviveButtonUI();
         setOverlay('PLAYING');
         updateHUD();
+        pokiCall('gameplayStart');
 
-        // Başlangıçta ekrana birkaç davetkar balon bırak
         spawnBalloon();
         setTimeout(() => {
           if (state.mode === 'PLAYING') spawnBalloon();
@@ -774,6 +829,7 @@
         if (state.mode !== 'PLAYING') return;
         state.mode = 'PAUSED';
         setOverlay('PAUSED');
+        pokiCall('gameplayStop');
       }
 
       function resumeGame() {
@@ -781,19 +837,76 @@
         state.mode = 'PLAYING';
         state.lastTimestamp = performance.now();
         setOverlay('PLAYING');
+        pokiCall('gameplayStart');
       }
 
       function triggerGameOver() {
         if (state.mode === 'GAMEOVER') return;
         state.mode = 'GAMEOVER';
         sound.playGameOver();
+        pokiCall('gameplayStop');
 
         const isNewHigh = state.score > 0 && state.score >= state.highScore;
         newRecordBadge.classList.toggle('hidden', !isNewHigh);
         finalScoreEl.textContent = state.score.toLocaleString('tr-TR');
         finalHighscoreEl.textContent = state.highScore.toLocaleString('tr-TR');
 
+        updateReviveButtonUI();
         setOverlay('GAMEOVER');
+      }
+
+      function applyReviveReward() {
+        state.reviveUsed = true;
+        state.reviveBusy = false;
+        state.lives = 1;
+        state.combo = 0;
+        state.screenShake = 0;
+        state.flashAlpha = 0.18;
+        state.flashColor = '#38bdf8';
+        state.balloons = state.balloons.filter((b) => b.type !== 'bomb');
+        state.lastTimestamp = performance.now();
+
+        updateReviveButtonUI();
+        updateHUD();
+        setOverlay('PLAYING');
+        addPopup(state.width * 0.5, state.height * 0.45, '+1 CAN! DEVAM!', '#0284c7', 1.25);
+        pokiCall('gameplayStart');
+      }
+
+      function handleReviveClick() {
+        if (state.mode !== 'GAMEOVER' || state.reviveUsed || state.reviveBusy) return;
+
+        state.reviveBusy = true;
+        updateReviveButtonUI();
+
+        const hasPokiRewarded =
+          typeof window.PokiSDK !== 'undefined' &&
+          typeof window.PokiSDK.rewardedBreak === 'function';
+
+        if (!hasPokiRewarded) {
+          applyReviveReward();
+          return;
+        }
+
+        sound.setTempMute(true);
+
+        window.PokiSDK.rewardedBreak(() => {
+          sound.setTempMute(true);
+        })
+          .then((success) => {
+            sound.setTempMute(false);
+            if (success) {
+              applyReviveReward();
+            } else {
+              state.reviveBusy = false;
+              updateReviveButtonUI();
+            }
+          })
+          .catch(() => {
+            sound.setTempMute(false);
+            state.reviveBusy = false;
+            updateReviveButtonUI();
+          });
       }
 
       // --- Çoklu Dokunmatik (PointerDown) İşleyici ---
@@ -805,12 +918,10 @@
         const px = e.clientX - rect.left;
         const py = e.clientY - rect.top;
 
-        // En üstteki (en son çizilen) balondan başlayarak kontrol et
         for (let i = state.balloons.length - 1; i >= 0; i--) {
           const b = state.balloons[i];
           const dx = px - b.x;
           const dy = py - b.y;
-          // Dokunmatik konforu için %18 tolerans payı
           const hitRadius = b.radius * 1.18;
           if (dx * dx + dy * dy <= hitRadius * hitRadius) {
             popBalloon(b, i);
@@ -821,13 +932,11 @@
 
       // --- Güncelleme Döngüsü ---
       function update(dt) {
-        // Bulutlar her durumda nazikçe hareket eder
         for (const cloud of state.clouds) {
           cloud.x += cloud.speed * dt;
           if (cloud.x > 1.25) cloud.x = -0.25;
         }
 
-        // Ekran sarsıntısı ve flaş sönümleme
         if (state.screenShake > 0) {
           state.screenShake = Math.max(0, state.screenShake - dt * 36);
         }
@@ -835,7 +944,6 @@
           state.flashAlpha = Math.max(0, state.flashAlpha - dt * 1.1);
         }
 
-        // Parçacıkları ve yüzen yazıları güncelle
         for (let i = state.particles.length - 1; i >= 0; i--) {
           const p = state.particles[i];
           p.life -= dt;
@@ -861,7 +969,6 @@
 
         if (state.mode !== 'PLAYING') return;
 
-        // Balon üretme zamanlayıcısı
         state.spawnTimer -= dt;
         if (state.spawnTimer <= 0) {
           spawnBalloon();
@@ -869,7 +976,6 @@
           state.spawnTimer = baseInterval * (0.75 + Math.random() * 0.5);
         }
 
-        // Balon hareketi ve üst sınır kontrolü
         for (let i = state.balloons.length - 1; i >= 0; i--) {
           const b = state.balloons[i];
           b.age += dt;
@@ -880,10 +986,8 @@
             Math.min(state.width - b.radius - 10, b.baseX + swayOffset)
           );
 
-          // Balon ekranın üstünden kaçarsa
           if (b.y < -b.radius * 1.8) {
             state.balloons.splice(i, 1);
-            // Kaçırılan normal veya altın balon komboyu sıfırlar (can düşürmez, adil oyun)
             if (b.type !== 'bomb') {
               state.combo = 0;
             }
@@ -914,11 +1018,9 @@
         ctx.save();
         ctx.translate(b.x, b.y);
 
-        // Hafif yatay salınım eğimi
         const tilt = Math.cos(b.age * b.swayFreq + b.swayPhase) * 0.08;
         ctx.rotate(tilt);
 
-        // Balon ipi
         ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -932,7 +1034,6 @@
         ctx.stroke();
 
         if (b.type === 'bomb') {
-          // Dikenli Bomba Balon (Net kırmızı/siyah uyarı görünümü)
           const spikes = 10;
           const outerR = b.radius * 1.08;
           const innerR = b.radius * 0.84;
@@ -953,14 +1054,12 @@
           ctx.strokeStyle = '#ef4444';
           ctx.stroke();
 
-          // Merkez çarpı/uyarı simgesi
           ctx.fillStyle = '#f87171';
           ctx.font = `bold ${Math.round(b.radius * 0.72)}px Fredoka, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText('✕', 0, 1);
         } else if (b.type === 'golden') {
-          // Altın Yıldız Bonus Balon (+30)
           const grad = ctx.createRadialGradient(
             -b.radius * 0.3,
             -b.radius * 0.3,
@@ -981,14 +1080,12 @@
           ctx.strokeStyle = '#ffffff';
           ctx.stroke();
 
-          // Yıldız rozeti
           ctx.fillStyle = '#78350f';
           ctx.font = `bold ${Math.round(b.radius * 0.75)}px Fredoka, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText('★', 0, 1);
         } else {
-          // Standart Renkli Balon (+10)
           const grad = ctx.createRadialGradient(
             -b.radius * 0.32,
             -b.radius * 0.32,
@@ -1009,7 +1106,6 @@
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
           ctx.stroke();
 
-          // Balon bağlama düğümü
           ctx.beginPath();
           ctx.moveTo(-4, b.radius * 1.02);
           ctx.lineTo(4, b.radius * 1.02);
@@ -1018,7 +1114,6 @@
           ctx.fillStyle = b.colorScheme.shade;
           ctx.fill();
 
-          // Parlak yansıma noktası
           ctx.beginPath();
           ctx.ellipse(
             -b.radius * 0.35,
@@ -1046,17 +1141,14 @@
           ctx.translate(sx, sy);
         }
 
-        // Bulutlar
         for (const cloud of state.clouds) {
           drawCloud(cloud);
         }
 
-        // Balonlar
         for (const b of state.balloons) {
           drawBalloon(b);
         }
 
-        // Patlama parçacıkları
         for (const p of state.particles) {
           const alpha = Math.max(0, p.life / p.maxLife);
           ctx.save();
@@ -1068,7 +1160,6 @@
           ctx.restore();
         }
 
-        // Yüzen puan ve dalga yazıları
         for (const pop of state.popups) {
           const alpha = Math.max(0, pop.life / pop.maxLife);
           ctx.save();
@@ -1084,7 +1175,6 @@
           ctx.restore();
         }
 
-        // Ekran flaşı (bomba veya altın balon etkisi)
         if (state.flashAlpha > 0) {
           ctx.fillStyle = state.flashColor;
           ctx.globalAlpha = state.flashAlpha;
@@ -1100,7 +1190,6 @@
         if (!state.lastTimestamp) state.lastTimestamp = timestamp;
         const rawDt = (timestamp - state.lastTimestamp) / 1000;
         state.lastTimestamp = timestamp;
-        // Sekme değişiminde büyük zaman sıçramalarını önle
         const dt = Math.min(rawDt, 0.05);
 
         update(dt);
@@ -1113,11 +1202,11 @@
       btnStart.addEventListener('click', startGame);
       btnResume.addEventListener('click', resumeGame);
       btnRestartPause.addEventListener('click', startGame);
+      btnRevive.addEventListener('click', handleReviveClick);
       btnRestart.addEventListener('click', startGame);
       btnPause.addEventListener('click', pauseGame);
       btnSound.addEventListener('click', () => sound.toggle());
 
-      // Çoklu dokunmatik ve fare desteği
       canvas.addEventListener('pointerdown', handlePointerDown, { passive: true });
 
       window.addEventListener('resize', resizeCanvas);
@@ -1129,7 +1218,9 @@
       initClouds();
       resizeCanvas();
       updateHUD();
+      updateReviveButtonUI();
       setOverlay('START');
+      initPokiSDK();
       requestAnimationFrame(gameLoop);
     })();
   </script>
