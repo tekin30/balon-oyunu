@@ -760,7 +760,7 @@
         btnRevive.classList.toggle('opacity-60', state.reviveBusy);
       }
 
-      function beginNewSession() {
+      function startGame() {
         sound.setTempMute(false);
         sound.ensureContext();
         state.mode = 'PLAYING';
@@ -790,42 +790,6 @@
         setTimeout(() => {
           if (state.mode === 'PLAYING') spawnBalloon();
         }, 220);
-      }
-
-      function startGame() {
-        beginNewSession();
-      }
-
-      function restartGameWithBreak() {
-        const hasCommercial =
-          typeof window.PokiSDK !== 'undefined' &&
-          typeof window.PokiSDK.commercialBreak === 'function';
-
-        if (!hasCommercial) {
-          beginNewSession();
-          return;
-        }
-
-        sound.setTempMute(true);
-        try {
-          const breakPromise = window.PokiSDK.commercialBreak(() => {
-            sound.setTempMute(true);
-          });
-
-          if (breakPromise && typeof breakPromise.then === 'function') {
-            breakPromise
-              .then(() => {
-                beginNewSession();
-              })
-              .catch(() => {
-                beginNewSession();
-              });
-          } else {
-            beginNewSession();
-          }
-        } catch (err) {
-          beginNewSession();
-        }
       }
 
       function pauseGame() {
@@ -1216,9 +1180,9 @@
 
       btnStart.addEventListener('click', startGame);
       btnResume.addEventListener('click', resumeGame);
-      btnRestartPause.addEventListener('click', restartGameWithBreak);
+      btnRestartPause.addEventListener('click', startGame);
       btnRevive.addEventListener('click', handleReviveClick);
-      btnRestart.addEventListener('click', restartGameWithBreak);
+      btnRestart.addEventListener('click', startGame);
       btnPause.addEventListener('click', pauseGame);
       btnSound.addEventListener('click', () => sound.toggle());
 
